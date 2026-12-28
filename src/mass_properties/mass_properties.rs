@@ -667,10 +667,7 @@ mod test {
             #[cfg(feature = "dim3")]
             inv_principal_inertia: Vector::new(3.0, 2.0, 1.0),
             #[cfg(feature = "dim3")]
-            // TODO: ideally this should be IDENTITY, but glam’s conversion from matrix
-            //       to quaternion returns this instead. This is OK for the cube test
-            //       due to its symmetry though this needs a closer look.
-            principal_inertia_local_frame: Rotation::from_xyzw(1.0, 0.0, 0.0, 0.0),
+            principal_inertia_local_frame: Rotation::IDENTITY,
         };
 
         assert_eq!(m1 + m2, result);
@@ -785,5 +782,38 @@ mod test {
         assert!(!mp.local_com.x.is_nan() && !mp.local_com.y.is_nan());
         #[cfg(feature = "dim3")]
         assert!(!mp.local_com.z.is_nan());
+    }
+
+    #[test]
+    #[cfg(feature = "dim3")]
+    fn with_inertia_matrix_preserves_axisymmetric_and_oblate_precision() {
+        use super::Matrix;
+        // Prolate axisymmetric tensor perturbed by f32 tetrahedral roundoff (~1e-8).
+        let prolate = Matrix::from_cols(
+            Vector::new(1.0 / 3.0, 1.0e-8, -1.0e-8),
+            Vector::new(1.0e-8, 7.0 / 3.0, 2.0e-8),
+            Vector::new(-1.0e-8, 2.0e-8, 7.0 / 3.0),
+        );
+        let mp_prolate = MassProperties::with_inertia_matrix(Vector::ZERO, 2.0, prolate);
+        let p = mp_prolate.principal_inertia();
+        assert!((p.x - 1.0 / 3.0).abs() < 1.0e-6, "p.x={}", p.x);
+        assert!((p.y - 7.0 / 3.0).abs() < 1.0e-5, "p.y={}", p.y);
+        assert!((p.z - 7.0 / 3.0).abs() < 1.0e-5, "p.z={}", p.z);
+
+        // Rotated oblate tensor (multiplicity-2 minimum eigenvalue: [5, 5, 9]).
+        let rot = Rotation::from_axis_angle(Vector::new(1.0, 2.0, 3.0).normalize(), 0.9);
+        let r_mat = Matrix::from_quat(rot);
+        let diag_oblate = Matrix::from_diagonal(Vector::new(5.0, 5.0, 9.0));
+        let oblate = r_mat * diag_oblate * r_mat.transpose();
+        let mp_oblate = MassProperties::with_inertia_matrix(Vector::ZERO, 1.0, oblate);
+        let reconstructed = mp_oblate.reconstruct_inertia_matrix();
+        for col in 0..3 {
+            assert!(
+                (reconstructed.col(col) - oblate.col(col)).length() < 1.0e-5,
+                "oblate col {col}: got {:?}, expected {:?}",
+                reconstructed.col(col),
+                oblate.col(col)
+            );
+        }
     }
 }
