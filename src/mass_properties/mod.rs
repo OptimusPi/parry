@@ -18,6 +18,8 @@ mod mass_properties_convex_polyhedron;
 mod mass_properties_cuboid;
 mod mass_properties_cylinder;
 mod mass_properties_round;
+#[cfg(feature = "dim3")]
+mod mass_properties_tapered;
 #[cfg(feature = "dim2")]
 mod mass_properties_triangle;
 #[cfg(feature = "dim2")]
