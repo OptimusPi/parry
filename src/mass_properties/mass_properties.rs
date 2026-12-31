@@ -329,6 +329,119 @@ impl MassProperties {
         }
     }
 
+    /// Maps these mass properties through a linear transform of the local space, keeping the
+    /// mass fixed.
+    ///
+    /// Use this when a body whose mass properties were authored in its own local space is drawn
+    /// under a non-uniform scale (or any other linear map, reflections included). The mass is
+    /// unchanged; the center of mass becomes `linear * local_com`; the second-moment tensor
+    /// `C = ∫ x xᵀ dm = tr(I)/2·Id − I` becomes `A C Aᵀ`, and the new inertia tensor
+    /// `tr(C')·Id − C'` is diagonalized with glamx's symmetric eigensolver to get the new
+    /// principal inertia and principal frame.
+    ///
+    /// Axes with infinite angular inertia (zero inverse principal inertia, i.e. locked rotation)
+    /// stay locked. A locked axis carries no inertia value, so its second moment is unknown;
+    /// for the transform it is filled with the most isotropic value consistent with the finite
+    /// axes (`max((Ij + Ik)/2, |Ij − Ik|)` for one locked axis, the finite value for two).
+    /// The locked direction `u` maps as an axial vector, `cof(A)·u`, and the result has zero
+    /// inverse inertia along every mapped locked direction.
+    #[cfg(feature = "dim3")]
+    pub fn transform_by_linear_map(&self, linear: &Matrix) -> Self {
+        let a = *linear;
+        let frame = Matrix::from_quat(self.principal_inertia_local_frame);
+        let inv = self.inv_principal_inertia;
+        let locked = [inv.x == 0.0, inv.y == 0.0, inv.z == 0.0];
+        let n_locked = locked.iter().filter(|l| **l).count();
+        let mut inertia = self.principal_inertia();
+
+        // Fill locked axes with a second-moment-consistent stand-in value.
+        match n_locked {
+            1 => {
+                let i = locked.iter().position(|l| *l).unwrap();
+                let (j, k) = ((i + 1) % 3, (i + 2) % 3);
+                let (ij, ik) = (inertia[j], inertia[k]);
+                inertia[i] = ((ij + ik) * 0.5).max((ij - ik).abs());
+            }
+            2 => {
+                let k = locked.iter().position(|l| !*l).unwrap();
+                let ik = inertia[k];
+                for (i, l) in locked.iter().enumerate() {
+                    if *l {
+                        inertia[i] = ik;
+                    }
+                }
+            }
+            3 => inertia = Vector::ZERO,
+            _ => {}
+        }
+
+        // Principal second moments, then the local second-moment tensor.
+        let half_trace = (inertia.x + inertia.y + inertia.z) * 0.5;
+        let c = Vector::splat(half_trace) - inertia;
+        let c_local = frame * Matrix::from_diagonal(c) * frame.transpose();
+        let c_mapped = a * c_local * a.transpose();
+        let trace = c_mapped.x_axis.x + c_mapped.y_axis.y + c_mapped.z_axis.z;
+        let mut i_mapped = Matrix::from_diagonal(Vector::splat(trace)) - c_mapped;
+
+        // Locked directions map as axial vectors: cof(A)·u (cof(A) = det(A)·A⁻ᵀ, defined
+        // even for singular A). Remove them from the tensor with an orthogonal projector.
+        let cof = Matrix::from_cols(
+            a.y_axis.cross(a.z_axis),
+            a.z_axis.cross(a.x_axis),
+            a.x_axis.cross(a.y_axis),
+        );
+        let mut basis: [Vector; 3] = [Vector::ZERO; 3];
+        let mut n_basis = 0;
+        for (i, l) in locked.iter().enumerate() {
+            if !*l {
+                continue;
+            }
+            let mut u = cof * frame.col(i);
+            for b in &basis[..n_basis] {
+                u -= *b * b.dot(u);
+            }
+            let len = u.length();
+            if len > EPSILON {
+                basis[n_basis] = u / len;
+                n_basis += 1;
+            }
+        }
+        let projector = basis[..n_basis]
+            .iter()
+            .fold(Matrix::IDENTITY, |p, b| p - b.kronecker(*b));
+        if n_basis > 0 {
+            i_mapped = projector * i_mapped * projector;
+        }
+
+        // glamx returns ascending eigenvalues with eigenvector3 = e1 × e2, so the frame is a
+        // proper rotation (det = +1) even when `linear` is a reflection.
+        let eigen = i_mapped.symmetric_eigen();
+        let mut principal_inertia = eigen.eigenvalues.map(|e| e.max(0.0));
+        for i in 0..3 {
+            // Eigenvectors inside the locked span keep exactly zero inertia (locked).
+            let v = eigen.eigenvectors.col(i);
+            if n_basis > 0 && (projector * v).length_squared() < 0.5 {
+                principal_inertia[i] = 0.0;
+            }
+        }
+
+        Self::with_principal_inertia_frame(
+            a * self.local_com,
+            self.mass(),
+            principal_inertia,
+            Rotation::from_mat3(&eigen.eigenvectors).normalize(),
+        )
+    }
+
+    /// Maps these mass properties through a (possibly non-uniform, possibly negative)
+    /// per-axis scale of the local space, keeping the mass fixed.
+    ///
+    /// See [`MassProperties::transform_by_linear_map`].
+    #[cfg(feature = "dim3")]
+    pub fn scaled_fixed_mass(&self, scale: Vector) -> Self {
+        self.transform_by_linear_map(&Matrix::from_diagonal(scale))
+    }
+
     /// Changes the mass on these mass-properties.
     ///
     /// The `adjust_angular_inertia` argument should always be `true`, unless
