@@ -433,6 +433,49 @@ impl MassProperties {
         )
     }
 
+    /// Locks rotation about the given local directions: the result has zero inverse principal
+    /// inertia along every direction in their span, and the inertia about the remaining axes is
+    /// the tensor restricted to the orthogonal complement (`P I P`, `P = Id − Σ b bᵀ`), so the
+    /// locks stay fixed in the body frame. Zero-length directions are ignored.
+    #[cfg(feature = "dim3")]
+    pub fn lock_axes(&self, directions: &[Vector]) -> Self {
+        let mut basis: [Vector; 3] = [Vector::ZERO; 3];
+        let mut n_basis = 0;
+        for d in directions {
+            let mut u = *d;
+            for b in &basis[..n_basis] {
+                u -= *b * b.dot(u);
+            }
+            let len = u.length();
+            if n_basis < 3 && len > EPSILON {
+                basis[n_basis] = u / len;
+                n_basis += 1;
+            }
+        }
+        if n_basis == 0 {
+            return *self;
+        }
+        let frame = Matrix::from_quat(self.principal_inertia_local_frame);
+        let tensor = frame * Matrix::from_diagonal(self.principal_inertia()) * frame.transpose();
+        let projector = basis[..n_basis]
+            .iter()
+            .fold(Matrix::IDENTITY, |p, b| p - b.kronecker(*b));
+        let eigen = (projector * tensor * projector).symmetric_eigen();
+        let mut principal_inertia = eigen.eigenvalues.map(|e| e.max(0.0));
+        for i in 0..3 {
+            // Eigenvectors inside the locked span get exactly zero inertia (locked).
+            if (projector * eigen.eigenvectors.col(i)).length_squared() < 0.5 {
+                principal_inertia[i] = 0.0;
+            }
+        }
+        Self::with_principal_inertia_frame(
+            self.local_com,
+            self.mass(),
+            principal_inertia,
+            Rotation::from_mat3(&eigen.eigenvectors).normalize(),
+        )
+    }
+
     /// Maps these mass properties through a (possibly non-uniform, possibly negative)
     /// per-axis scale of the local space, keeping the mass fixed.
     ///

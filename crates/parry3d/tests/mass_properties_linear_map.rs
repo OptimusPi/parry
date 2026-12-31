@@ -89,3 +89,23 @@ fn locked_axis_in_rotated_frame_stays_locked() {
     assert!((inv * locked).length() < 1e-6);
     assert_eq!(out.principal_inertia().to_array().iter().filter(|v| **v == 0.0).count(), 1);
 }
+
+#[test]
+fn lock_axes_in_rotated_frame() {
+    // Lock a direction that is not a principal axis: result is P I P on the complement.
+    let rot = Rotation::from_axis_angle(Vector::Z, 0.5);
+    let mp = MassProperties::with_principal_inertia_frame(Vector::ZERO, 1.0, Vector::new(1.0, 2.0, 4.0), rot);
+    let d = Vector::new(1.0, 1.0, 0.0).normalize();
+    let out = mp.lock_axes(&[d]);
+    let inv = out.reconstruct_inverse_inertia_matrix();
+    let t = mp.reconstruct_inertia_matrix();
+    let p = Matrix::IDENTITY - Matrix::from_cols(d * d.x, d * d.y, d * d.z);
+    let expected = p * t * p;
+    let got = out.reconstruct_inertia_matrix();
+    println!("lock_axes rotated: principal {:?}, inv*d {:?}", out.principal_inertia(), inv * d);
+    assert!((inv * d).length() < 1e-6);
+    assert_eq!(out.principal_inertia().to_array().iter().filter(|v| **v == 0.0).count(), 1);
+    for (g, e) in got.to_cols_array().iter().zip(expected.to_cols_array().iter()) {
+        assert!((g - e).abs() < 1e-5, "{g} vs {e}");
+    }
+}
