@@ -329,6 +329,74 @@ impl MassProperties {
         }
     }
 
+    /// Applies a non-uniform `scale` to these mass properties, keeping the mass fixed.
+    ///
+    /// The mass distribution is mapped by `x ↦ S·x` with `S = diag(scale)`. The second moment
+    /// `C = ½·tr(I)·𝟙 − I` becomes `C' = S·C·S`, the scaled inertia is `I' = tr(C')·𝟙 − C'`,
+    /// and `I'` is re-diagonalized by [`Self::with_inertia_matrix`] (glamx `SymmetricEigen3`),
+    /// so rotated principal frames and reflections (negative scale components) are exact.
+    ///
+    /// Locked axes (`inv_principal_inertia == 0`, i.e. infinite inertia) stay locked. For the
+    /// covariance build, a locked moment is replaced by the planar bound `I_i = I_j + I_k`
+    /// (`C_ii = 0`). After scaling, the principal axis best aligned with the locked axis'
+    /// pseudo-vector image `cof(S)·a = det(S)·S⁻¹·a` is locked again.
+    #[cfg(feature = "dim3")]
+    pub fn scaled_nonuniformly(&self, scale: Vector) -> Self {
+        let inv = self.inv_principal_inertia;
+        let locked = [inv.x == 0.0, inv.y == 0.0, inv.z == 0.0];
+        let local_com = scale * self.local_com;
+        if locked.iter().all(|l| *l) {
+            return Self { local_com, ..*self };
+        }
+
+        let mut d = inv.map(utils::inv);
+        let moments = d;
+        for i in 0..3 {
+            if locked[i] {
+                d[i] = (0..3)
+                    .filter(|&j| j != i && !locked[j])
+                    .map(|j| moments[j])
+                    .sum();
+            }
+        }
+
+        let rot = Matrix::from_quat(self.principal_inertia_local_frame);
+        let inertia = rot * Matrix::from_diagonal(d) * rot.transpose();
+        let half_trace = 0.5 * (d.x + d.y + d.z);
+        let cov = Matrix::from_diagonal(Vector::splat(half_trace)) - inertia;
+        let s = Matrix::from_diagonal(scale);
+        let cov = s * cov * s;
+        let trace = cov.x_axis.x + cov.y_axis.y + cov.z_axis.z;
+        let scaled_inertia = Matrix::from_diagonal(Vector::splat(trace)) - cov;
+
+        let mut out = Self::with_inertia_matrix(local_com, self.mass(), scaled_inertia);
+        out.inv_mass = self.inv_mass;
+
+        if locked.iter().any(|l| *l) {
+            let cofactor = Vector::new(scale.y * scale.z, scale.x * scale.z, scale.x * scale.y);
+            let frame = Matrix::from_quat(out.principal_inertia_local_frame);
+            let mut taken = [false; 3];
+            for i in 0..3 {
+                if !locked[i] {
+                    continue;
+                }
+                let axis = (cofactor * rot.col(i)).normalize_or_zero();
+                let mut best = 0;
+                let mut best_dot = -1.0;
+                for (j, used) in taken.iter().enumerate() {
+                    let dot = frame.col(j).dot(axis).abs();
+                    if !used && dot > best_dot {
+                        best = j;
+                        best_dot = dot;
+                    }
+                }
+                taken[best] = true;
+                out.inv_principal_inertia[best] = 0.0;
+            }
+        }
+        out
+    }
+
     /// Changes the mass on these mass-properties.
     ///
     /// The `adjust_angular_inertia` argument should always be `true`, unless
@@ -636,6 +704,58 @@ mod test {
     use crate::shape::{Ball, Capsule, Shape};
     use approx::assert_relative_eq;
     use num::Zero;
+
+    #[cfg(feature = "dim3")]
+    #[test]
+    fn scaled_nonuniformly_stretches_cube_inertia() {
+        let mp = MassProperties::new(Vector::ZERO, 6.0, Vector::new(1.0, 1.0, 1.0));
+        let scaled = mp.scaled_nonuniformly(Vector::new(2.0, 1.0, 1.0));
+        let m = scaled.reconstruct_inertia_matrix();
+        assert_relative_eq!(m.x_axis.x, 1.0, epsilon = 1.0e-5);
+        assert_relative_eq!(m.y_axis.y, 2.5, epsilon = 1.0e-5);
+        assert_relative_eq!(m.z_axis.z, 2.5, epsilon = 1.0e-5);
+        assert_relative_eq!(scaled.mass(), 6.0, epsilon = 1.0e-6);
+    }
+
+    #[cfg(feature = "dim3")]
+    #[test]
+    fn scaled_nonuniformly_keeps_locked_axis() {
+        let mp = MassProperties::new(Vector::ZERO, 1.0, Vector::new(0.0, 2.0, 4.0));
+        let scaled = mp.scaled_nonuniformly(Vector::new(1.0, 2.0, 1.0));
+        let inv = scaled.reconstruct_inverse_inertia_matrix();
+        // Torque about X produces no angular acceleration: the X row/column stays zero.
+        assert_relative_eq!(inv.x_axis.x, 0.0, epsilon = 1.0e-6);
+        assert_relative_eq!(inv.x_axis.y, 0.0, epsilon = 1.0e-6);
+        assert_relative_eq!(inv.x_axis.z, 0.0, epsilon = 1.0e-6);
+        // Planar bound C = diag(0, 4, 2) -> C' = diag(0, 16, 2) -> Iyy = 2, Izz = 16.
+        assert_relative_eq!(inv.y_axis.y, 1.0 / 2.0, epsilon = 1.0e-5);
+        assert_relative_eq!(inv.z_axis.z, 1.0 / 16.0, epsilon = 1.0e-5);
+    }
+
+    #[cfg(feature = "dim3")]
+    #[test]
+    fn scaled_nonuniformly_matches_scaled_rotated_mesh() {
+        use crate::shape::{Cuboid, TriMesh};
+        let rot = Rotation::from_axis_angle(Vector::new(1.0, 2.0, 3.0).normalize(), 0.7);
+        for scale in [Vector::new(2.0, 0.5, 1.5), Vector::new(-1.5, 1.0, 0.75)] {
+            let (verts, mut idx) = Cuboid::new(Vector::new(0.5, 1.0, 1.5)).to_trimesh();
+            let base: alloc::vec::Vec<Vector> =
+                verts.iter().map(|v| rot * *v + Vector::new(0.2, -0.1, 0.3)).collect();
+            let base_mp = TriMesh::new(base.clone(), idx.clone()).unwrap().mass_properties(1.0);
+            let scaled_verts: alloc::vec::Vec<Vector> = base.iter().map(|v| scale * *v).collect();
+            if scale.x * scale.y * scale.z < 0.0 {
+                idx.iter_mut().for_each(|t| t.swap(1, 2));
+            }
+            let mut expected = TriMesh::new(scaled_verts, idx).unwrap().mass_properties(1.0);
+            expected.set_mass(base_mp.mass(), true);
+            let got = base_mp.scaled_nonuniformly(scale);
+            assert_relative_eq!(got.local_com, expected.local_com, epsilon = 1.0e-4);
+            let (a, b) = (got.reconstruct_inertia_matrix(), expected.reconstruct_inertia_matrix());
+            for (ca, cb) in [(a.x_axis, b.x_axis), (a.y_axis, b.y_axis), (a.z_axis, b.z_axis)] {
+                assert_relative_eq!(ca, cb, epsilon = 1.0e-3 * b.x_axis.x.abs().max(1.0));
+            }
+        }
+    }
 
     #[test]
     fn mass_properties_add_partial_zero() {
