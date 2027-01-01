@@ -22,6 +22,8 @@ mod point_heightfield;
 #[doc(hidden)]
 pub mod point_query;
 mod point_round_shape;
+#[cfg(feature = "dim3")]
+mod point_scaled_shape;
 mod point_segment;
 #[cfg(feature = "alloc")]
 mod point_support_map;

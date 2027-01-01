@@ -57,6 +57,10 @@ pub use self::cylinder::Cylinder;
 pub use self::heightfield3::*;
 #[cfg(feature = "dim3")]
 pub use self::polygonal_feature3d::PolygonalFeature;
+#[cfg(feature = "dim3")]
+pub(crate) use self::scaled_shape::ScaledTaperedCapsuleCore;
+#[cfg(feature = "dim3")]
+pub use self::scaled_shape::{ScaledShape, ScaledTaperedCapsule, ScaledTaperedCylinder};
 pub use self::segment_pseudo_normals::SegmentPseudoNormals;
 #[cfg(feature = "dim3")]
 pub use self::tapered_capsule::TaperedCapsule;
@@ -76,6 +80,9 @@ pub type RoundCylinder = RoundShape<Cylinder>;
 /// A cone dilated by a sphere (so it has round corners).
 #[cfg(feature = "dim3")]
 pub type RoundCone = RoundShape<Cone>;
+/// A tapered cylinder dilated by a sphere (so it has round corners).
+#[cfg(feature = "dim3")]
+pub type RoundTaperedCylinder = RoundShape<TaperedCylinder>;
 /// A cuboid dilated by a sphere (so it has round corners).
 pub type RoundCuboid = RoundShape<Cuboid>;
 /// A triangle dilated by a sphere (so it has round corners).
@@ -130,6 +137,8 @@ mod heightfield3;
 #[cfg(feature = "dim3")]
 mod polygonal_feature3d;
 mod polygonal_feature_map;
+#[cfg(feature = "dim3")]
+mod scaled_shape;
 #[cfg(feature = "dim3")]
 mod tapered_capsule;
 #[cfg(feature = "dim3")]

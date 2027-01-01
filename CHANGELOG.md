@@ -1,5 +1,15 @@
 ## Unreleased
 
+### Added
+
+- `RoundTaperedCylinder`, a `TaperedCylinder` with a border radius, and
+  `SharedShape::round_tapered_cylinder`. Its mass properties include the border.
+- `ScaledShape`, the exact image of a `TaperedCapsule` or `TaperedCylinder` under a non-uniform
+  scale: `TaperedCapsule::scaled_exact`, `TaperedCylinder::scaled_exact`,
+  `SharedShape::scaled_tapered_capsule`, `SharedShape::scaled_tapered_cylinder` and
+  `SharedShape::ellipsoid`. Mass, bounds, ray casts and contacts follow the curved surface instead
+  of a convex hull of it.
+
 ### Modified
 
 - Deserializing a `ContactManifoldsWorkspace` that was serialized by a custom contact-manifolds
