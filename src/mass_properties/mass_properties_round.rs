@@ -9,7 +9,7 @@ use crate::shape::RoundConvexPolygon;
 #[cfg(all(feature = "dim3", feature = "alloc"))]
 use crate::shape::RoundConvexPolyhedron;
 #[cfg(feature = "dim3")]
-use crate::shape::{RoundCone, RoundCylinder};
+use crate::shape::{RoundCone, RoundCylinder, RoundTaperedCylinder};
 use crate::shape::{RoundCuboid, RoundTriangle, Shape};
 
 // Clamps reciprocal-normalized length scales into [4 * MIN_POSITIVE, 0.25 * MAX]
@@ -779,6 +779,22 @@ impl MassProperties {
             return Self::from_cylinder(density, h, r);
         }
         rounded_frustum(density, h, r, r, shape.border_radius)
+    }
+
+    #[cfg(feature = "dim3")]
+    pub(crate) fn from_round_tapered_cylinder(density: Real, shape: &RoundTaperedCylinder) -> Self {
+        let h = shape.inner_shape.half_height.abs();
+        let bottom = shape.inner_shape.radius_bottom.abs();
+        let top = shape.inner_shape.radius_top.abs();
+        if shape.border_radius <= 0.0 {
+            return Self::from_tapered_cylinder(density, h, bottom, top);
+        }
+        if h == 0.0 {
+            // A disk, with the larger rim on both sides.
+            let r = bottom.max(top);
+            return rounded_frustum(density, h, r, r, shape.border_radius);
+        }
+        rounded_frustum(density, h, bottom, top, shape.border_radius)
     }
 
     pub(crate) fn from_round_cuboid(density: Real, shape: &RoundCuboid) -> Self {

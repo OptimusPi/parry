@@ -12,7 +12,9 @@ use crate::shape::{
 };
 #[cfg(feature = "dim3")]
 use crate::shape::{
-    Cone, Cylinder, RoundCone, RoundCylinder, TaperedCapsule, TaperedCapsuleCore, TaperedCylinder,
+    Cone, Cylinder, RoundCone, RoundCylinder, RoundTaperedCylinder, ScaledTaperedCapsule,
+    ScaledTaperedCapsuleCore, ScaledTaperedCylinder, TaperedCapsule, TaperedCapsuleCore,
+    TaperedCylinder,
 };
 #[cfg(feature = "alloc")]
 use alloc::{boxed::Box, vec::Vec};
@@ -93,6 +95,15 @@ pub enum ShapeType {
     /// A convex polygon with rounded corners.
     #[cfg(feature = "dim2")]
     RoundConvexPolygon,
+    /// A tapered cylinder with rounded corners.
+    #[cfg(feature = "dim3")]
+    RoundTaperedCylinder,
+    /// A tapered capsule (or an ellipsoid) under a non-uniform scale.
+    #[cfg(feature = "dim3")]
+    ScaledTaperedCapsule,
+    /// A tapered cylinder under a non-uniform scale.
+    #[cfg(feature = "dim3")]
+    ScaledTaperedCylinder,
     /// A custom user-defined shape.
     Custom,
 }
@@ -169,6 +180,15 @@ pub enum TypedShape<'a> {
     #[cfg(feature = "dim2")]
     #[cfg(feature = "alloc")]
     RoundConvexPolygon(&'a RoundConvexPolygon),
+    /// A tapered cylinder with rounded corners.
+    #[cfg(feature = "dim3")]
+    RoundTaperedCylinder(&'a RoundTaperedCylinder),
+    /// A tapered capsule (or an ellipsoid) under a non-uniform scale.
+    #[cfg(feature = "dim3")]
+    ScaledTaperedCapsule(&'a ScaledTaperedCapsule),
+    /// A tapered cylinder under a non-uniform scale.
+    #[cfg(feature = "dim3")]
+    ScaledTaperedCylinder(&'a ScaledTaperedCylinder),
     /// A custom user-defined shape.
     #[cfg_attr(feature = "serde-serialize", serde(skip))]
     Custom(&'a dyn Shape),
@@ -221,6 +241,18 @@ impl Debug for TypedShape<'_> {
             #[cfg(feature = "alloc")]
             Self::RoundConvexPolygon(arg0) => {
                 f.debug_tuple("RoundConvexPolygon").field(arg0).finish()
+            }
+            #[cfg(feature = "dim3")]
+            Self::RoundTaperedCylinder(arg0) => {
+                f.debug_tuple("RoundTaperedCylinder").field(arg0).finish()
+            }
+            #[cfg(feature = "dim3")]
+            Self::ScaledTaperedCapsule(arg0) => {
+                f.debug_tuple("ScaledTaperedCapsule").field(arg0).finish()
+            }
+            #[cfg(feature = "dim3")]
+            Self::ScaledTaperedCylinder(arg0) => {
+                f.debug_tuple("ScaledTaperedCylinder").field(arg0).finish()
             }
             Self::Custom(_) => f.debug_tuple("Custom").finish(),
         }
@@ -302,6 +334,15 @@ pub(crate) enum DeserializableTypedShape {
     #[cfg(feature = "dim2")]
     #[cfg(feature = "alloc")]
     RoundConvexPolygon(RoundConvexPolygon),
+    /// A tapered cylinder with rounded corners.
+    #[cfg(feature = "dim3")]
+    RoundTaperedCylinder(RoundTaperedCylinder),
+    /// A tapered capsule (or an ellipsoid) under a non-uniform scale.
+    #[cfg(feature = "dim3")]
+    ScaledTaperedCapsule(ScaledTaperedCapsule),
+    /// A tapered cylinder under a non-uniform scale.
+    #[cfg(feature = "dim3")]
+    ScaledTaperedCylinder(ScaledTaperedCylinder),
     /// A custom user-defined shape.
     #[allow(dead_code)]
     Custom,
@@ -354,6 +395,12 @@ impl DeserializableTypedShape {
             #[cfg(feature = "dim2")]
             #[cfg(feature = "alloc")]
             DeserializableTypedShape::RoundConvexPolygon(s) => Some(SharedShape::new(s)),
+            #[cfg(feature = "dim3")]
+            DeserializableTypedShape::RoundTaperedCylinder(s) => Some(SharedShape::new(s)),
+            #[cfg(feature = "dim3")]
+            DeserializableTypedShape::ScaledTaperedCapsule(s) => Some(SharedShape::new(s)),
+            #[cfg(feature = "dim3")]
+            DeserializableTypedShape::ScaledTaperedCylinder(s) => Some(SharedShape::new(s)),
             DeserializableTypedShape::Custom => None,
         }
     }
@@ -682,6 +729,39 @@ impl dyn Shape {
     /// Converts this abstract shape to a mutable tapered capsule, if it is one.
     #[cfg(feature = "dim3")]
     pub fn as_tapered_capsule_mut(&mut self) -> Option<&mut TaperedCapsule> {
+        self.as_shape_mut()
+    }
+
+    /// Converts this abstract shape to a round tapered cylinder, if it is one.
+    #[cfg(feature = "dim3")]
+    pub fn as_round_tapered_cylinder(&self) -> Option<&RoundTaperedCylinder> {
+        self.as_shape()
+    }
+    /// Converts this abstract shape to a mutable round tapered cylinder, if it is one.
+    #[cfg(feature = "dim3")]
+    pub fn as_round_tapered_cylinder_mut(&mut self) -> Option<&mut RoundTaperedCylinder> {
+        self.as_shape_mut()
+    }
+
+    /// Converts this abstract shape to a scaled tapered capsule, if it is one.
+    #[cfg(feature = "dim3")]
+    pub fn as_scaled_tapered_capsule(&self) -> Option<&ScaledTaperedCapsule> {
+        self.as_shape()
+    }
+    /// Converts this abstract shape to a mutable scaled tapered capsule, if it is one.
+    #[cfg(feature = "dim3")]
+    pub fn as_scaled_tapered_capsule_mut(&mut self) -> Option<&mut ScaledTaperedCapsule> {
+        self.as_shape_mut()
+    }
+
+    /// Converts this abstract shape to a scaled tapered cylinder, if it is one.
+    #[cfg(feature = "dim3")]
+    pub fn as_scaled_tapered_cylinder(&self) -> Option<&ScaledTaperedCylinder> {
+        self.as_shape()
+    }
+    /// Converts this abstract shape to a mutable scaled tapered cylinder, if it is one.
+    #[cfg(feature = "dim3")]
+    pub fn as_scaled_tapered_cylinder_mut(&mut self) -> Option<&mut ScaledTaperedCylinder> {
         self.as_shape_mut()
     }
 
@@ -1910,6 +1990,32 @@ impl_shape_for_round_shape!(
         )
     })
 );
+#[cfg(feature = "dim3")]
+impl_shape_for_round_shape!(
+    TaperedCylinder,
+    RoundTaperedCylinder,
+    MassProperties::from_round_tapered_cylinder,
+    (|this: &Self, scale: Vector, num_subdivisions: u32| {
+        Some(
+            this.inner_shape
+                .scaled(scale, num_subdivisions)?
+                .either::<_, _, Box<dyn Shape>>(
+                    |inner_shape| {
+                        Box::new(RoundShape {
+                            border_radius: this.border_radius,
+                            inner_shape,
+                        })
+                    },
+                    |inner_shape| {
+                        Box::new(RoundShape {
+                            border_radius: this.border_radius,
+                            inner_shape,
+                        })
+                    },
+                ),
+        )
+    })
+);
 
 #[cfg(feature = "dim3")]
 #[cfg(feature = "alloc")]
@@ -1925,3 +2031,81 @@ impl_shape_for_round_shape!(
         Some(Box::new(shape) as Box<dyn Shape>)
     })
 );
+
+#[cfg(feature = "dim3")]
+macro_rules! impl_shape_for_scaled_shape(
+    ($Tag: ident, |$this: ident| ($core: expr, $border_radius: expr)) => {
+        impl Shape for $Tag {
+            #[cfg(feature = "alloc")]
+            fn clone_dyn(&self) -> Box<dyn Shape> {
+                Box::new(*self)
+            }
+
+            #[cfg(feature = "alloc")]
+            fn scale_dyn(&self, scale: Vector, _num_subdivisions: u32) -> Option<Box<dyn Shape>> {
+                if scale.abs().min_element() == 0.0 {
+                    return None;
+                }
+                Some(Box::new(self.scaled(scale)))
+            }
+
+            fn compute_local_aabb(&self) -> Aabb {
+                self.local_aabb()
+            }
+
+            fn compute_local_bounding_sphere(&self) -> BoundingSphere {
+                self.local_bounding_sphere()
+            }
+
+            fn compute_aabb(&self, position: &Pose) -> Aabb {
+                self.aabb(position)
+            }
+
+            fn mass_properties(&self, density: Real) -> MassProperties {
+                // The linear map keeps the mass, so give the inner shape the mass of this one.
+                self.inner_shape
+                    .mass_properties(density * self.volume_factor())
+                    .scaled_nonuniformly(self.scale)
+            }
+
+            fn is_convex(&self) -> bool {
+                true
+            }
+
+            fn shape_type(&self) -> ShapeType {
+                ShapeType::$Tag
+            }
+
+            fn as_typed_shape(&self) -> TypedShape<'_> {
+                TypedShape::$Tag(self)
+            }
+
+            fn ccd_thickness(&self) -> Real {
+                self.inner_shape.ccd_thickness() * self.scale.min_element()
+            }
+
+            fn ccd_angular_thickness(&self) -> Real {
+                // The smallest angle of the inner shape, flattened by the scale.
+                let ratio = self.scale.min_element() / self.scale.max_element();
+                self.inner_shape.ccd_angular_thickness() * ratio
+            }
+
+            fn as_support_map(&self) -> Option<&dyn SupportMap> {
+                Some(self as &dyn SupportMap)
+            }
+
+            fn as_polygonal_feature_map(&self) -> Option<(&dyn PolygonalFeatureMap, Real)> {
+                let $this = self;
+                Some(($core as &dyn PolygonalFeatureMap, $border_radius))
+            }
+        }
+    }
+);
+
+#[cfg(feature = "dim3")]
+impl_shape_for_scaled_shape!(ScaledTaperedCapsule, |this| (
+    ScaledTaperedCapsuleCore::from_ref(this),
+    this.min_radius()
+));
+#[cfg(feature = "dim3")]
+impl_shape_for_scaled_shape!(ScaledTaperedCylinder, |this| (this, 0.0));

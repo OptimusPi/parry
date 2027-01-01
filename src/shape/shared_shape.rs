@@ -11,7 +11,9 @@ use crate::shape::{
     TriMesh, TriMeshFlags, Triangle, TypedShape, Voxels,
 };
 #[cfg(feature = "dim3")]
-use crate::shape::{Cone, ConvexPolyhedron, Cylinder, TaperedCapsule, TaperedCylinder};
+use crate::shape::{
+    Cone, ConvexPolyhedron, Cylinder, ScaledTaperedCapsule, TaperedCapsule, TaperedCylinder,
+};
 use crate::transformation::vhacd::{VHACDParameters, VHACD};
 use crate::transformation::voxelization::{FillMode, VoxelSet};
 #[cfg(feature = "dim3")]
@@ -271,6 +273,53 @@ impl SharedShape {
             radius_bottom,
             radius_top,
         )))
+    }
+
+    /// Initialize a tapered cylinder dilated by a sphere of radius `border_radius`.
+    ///
+    /// The border is added around the given dimensions, as for the other round shapes.
+    #[cfg(feature = "dim3")]
+    pub fn round_tapered_cylinder(
+        half_height: Real,
+        radius_bottom: Real,
+        radius_top: Real,
+        border_radius: Real,
+    ) -> Self {
+        SharedShape(Arc::new(RoundShape {
+            inner_shape: TaperedCylinder::new(half_height, radius_bottom, radius_top),
+            border_radius,
+        }))
+    }
+
+    /// Initialize the exact image of a tapered cylinder under `scale`.
+    #[cfg(feature = "dim3")]
+    pub fn scaled_tapered_cylinder(
+        half_height: Real,
+        radius_bottom: Real,
+        radius_top: Real,
+        scale: Vector,
+    ) -> Self {
+        let shape = TaperedCylinder::new(half_height, radius_bottom, radius_top);
+        SharedShape(Arc::new(shape.scaled_exact(scale)))
+    }
+
+    /// Initialize the exact image of a tapered capsule under `scale`.
+    #[cfg(feature = "dim3")]
+    pub fn scaled_tapered_capsule(
+        half_height: Real,
+        radius_bottom: Real,
+        radius_top: Real,
+        scale: Vector,
+    ) -> Self {
+        let shape = TaperedCapsule::new(half_height, radius_bottom, radius_top);
+        SharedShape(Arc::new(shape.scaled_exact(scale)))
+    }
+
+    /// Initialize an ellipsoid defined by its semi-axes along X, Y, and Z.
+    #[cfg(feature = "dim3")]
+    pub fn ellipsoid(rx: Real, ry: Real, rz: Real) -> Self {
+        let semi_axes = Vector::new(rx, ry, rz);
+        SharedShape(Arc::new(ScaledTaperedCapsule::ellipsoid(semi_axes)))
     }
 
     /// Initialize a cuboid shape defined by its half-extents.

@@ -2,7 +2,10 @@
 use crate::math::ComplexField;
 use crate::math::Vector;
 #[cfg(feature = "dim3")]
-use crate::shape::{Cone, Cylinder, PackedFeatureId, TaperedCapsuleCore, TaperedCylinder};
+use crate::shape::{
+    Cone, Cylinder, PackedFeatureId, ScaledTaperedCapsuleCore, ScaledTaperedCylinder,
+    TaperedCapsuleCore, TaperedCylinder,
+};
 use crate::shape::{Cuboid, PolygonalFeature, Segment, SupportMap, Triangle};
 #[cfg(feature = "dim3")]
 use crate::utils::WSign;
@@ -334,5 +337,59 @@ impl TaperedCapsuleCore {
         out_features.fid = PackedFeatureId::face(0);
         out_features.num_vertices = 1;
         out_features.vids = PackedFeatureId::vertices([1, 1, 1, 1]);
+    }
+}
+
+#[cfg(feature = "dim3")]
+impl PolygonalFeatureMap for ScaledTaperedCylinder {
+    fn local_support_feature(&self, dir: Vector, out_features: &mut PolygonalFeature) {
+        self.inner_shape
+            .local_support_feature(self.inner_normal(dir), out_features);
+        out_features
+            .vertices
+            .iter_mut()
+            .for_each(|v| *v *= self.scale);
+    }
+
+    fn local_support_feature_toward(
+        &self,
+        dir: Vector,
+        hint: Vector,
+        out_features: &mut PolygonalFeature,
+    ) {
+        self.inner_shape.local_support_feature_toward(
+            self.inner_normal(dir),
+            hint / self.scale,
+            out_features,
+        );
+        out_features
+            .vertices
+            .iter_mut()
+            .for_each(|v| *v *= self.scale);
+    }
+}
+
+#[cfg(feature = "dim3")]
+impl PolygonalFeatureMap for ScaledTaperedCapsuleCore {
+    fn local_support_feature(&self, dir: Vector, out_features: &mut PolygonalFeature) {
+        let capsule = &self.0.inner_shape;
+        let dir = dir.normalize_or(Vector::Y);
+        let height = 2.0 * capsule.half_height;
+        let dr = capsule.radius_bottom - capsule.radius_top;
+        out_features.eids = PackedFeatureId::edges([0, 0, 0, 0]);
+        out_features.fid = PackedFeatureId::face(0);
+
+        // Near the normal of the flank, return the support point of each end. At that normal they
+        // span the generator, and around it one of them is still the exact support point.
+        if height > dr.abs() && (self.0.inner_normal(dir).y - dr / height).abs() <= 0.25 {
+            let [bottom, top] = self.end_support_points(dir);
+            out_features.vertices = [bottom, top, top, top];
+            out_features.num_vertices = 2;
+            out_features.vids = PackedFeatureId::vertices([1, 11, 11, 11]);
+        } else {
+            out_features.vertices = [self.local_support_point_toward(dir); 4];
+            out_features.num_vertices = 1;
+            out_features.vids = PackedFeatureId::vertices([1, 1, 1, 1]);
+        }
     }
 }
